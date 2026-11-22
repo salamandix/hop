@@ -1,0 +1,26 @@
+# HTTP — 方法前缀
+protocols:
+  - name: http
+    description: "HTTP 方法前缀（含 0.9/1.x 与 2 前导的 ASCII 形式）"
+    direction: client
+    priority: 50
+    match:
+      any:
+        - ascii: "GET "
+        - ascii: "POST"
+        - ascii: "PUT "
+        - ascii: "HEAD"
+        - ascii: "DEL "
+        - ascii: "DELE"
+        - ascii: "OPTI"
+        - ascii: "TRAC"
+        - ascii: "CONN"
+
+tests:
+  - proto: http
+    bytes: "474554202f20485454502f312e31"   # "GET / HTTP/1.1"
+  - proto: http
+    bytes: "504f5354202f78"                   # "POST /x"
+  # 反例
+  - not: http
+    bytes: "50494e47"                         # "PING" -> redis

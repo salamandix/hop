@@ -1,0 +1,21 @@
+# MongoDB — 帧长度自洽: b[0,4] == 16 + b[8,4]
+# 含 expr，必须 assumes_unique: true
+protocols:
+  - name: mongodb
+    description: "MongoDB 帧: b[0,4] == 16 + b[8,4]（总长 = 16 字节固定头 + responseLen）"
+    direction: client
+    priority: 50
+    assumes_unique: true
+    match:
+      expr: "b[0,4] == 16 + b[8,4]"
+
+tests:
+  # 正例: b[0,4]=32, b[8,4]=16, 16+16=32
+  - proto: mongodb
+    bytes: "000000200000000100000010"
+  # 反例: 长度不自洽
+  - not: mongodb
+    bytes: "00000020000000010000000000000008"
+  # 越界: buf 不足 12 字节
+  - not: mongodb
+    bytes: "000000200000"

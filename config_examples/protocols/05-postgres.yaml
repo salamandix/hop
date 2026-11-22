@@ -1,0 +1,18 @@
+# PostgreSQL — Startup packet: int32 长度 + protocol 196608/196609
+protocols:
+  - name: postgres
+    description: "Startup packet: int32 长度 + protocol 196608/196609；纯 range 可静态分析"
+    direction: client
+    priority: 50
+    match:
+      all:
+        - range: { offset: 0, length: 4, between: [4, 262144] }
+        - range: { offset: 4, length: 4, between: [196608, 196609] }
+
+tests:
+  # 正例: 长度 0x00000020 + protocol 196608 (0x00030000)
+  - proto: postgres
+    bytes: "000000200003000075736572"
+  # 反例: 长度合法但 protocol 不对
+  - not: postgres
+    bytes: "0000002000000001"

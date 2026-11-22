@@ -1,0 +1,35 @@
+# Redis — RESP 命令前缀（与 HTTP 前缀无交集）
+protocols:
+  - name: redis
+    description: "RESP 命令前缀；与 HTTP 前缀无交集（冲突检测保证）"
+    direction: client
+    priority: 50
+    match:
+      any:
+        - ascii: "AUTH"
+        - ascii: "PING"
+        - ascii: "SET "
+        - ascii: "INCR"
+        - ascii: "SELE"
+        - ascii: "SUBS"
+        - ascii: "EXIS"
+        - ascii: "TYPE"
+        - ascii: "MGET"
+        - ascii: "HGET"
+        - ascii: "RPOP"
+        - ascii: "RPUSH"
+        - ascii: "LPOP"
+        - ascii: "LPUSH"
+        - ascii: "ZADD"
+        - ascii: "ZREM"
+        - ascii: "KEYS"
+        - ascii: "FLUS"
+
+tests:
+  - proto: redis
+    bytes: "50494e47"                         # "PING"
+  # 反例
+  - not: redis
+    bytes: "474554202f"                       # "GET /"
+  - not: redis
+    bytes: "00010203"                         # 乱字节

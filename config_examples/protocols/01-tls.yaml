@@ -1,0 +1,16 @@
+# TLS — record type 0x16 (handshake)
+protocols:
+  - name: tls
+    description: "TLS handshake record (0x16)"
+    direction: client
+    priority: 100
+    match:
+      hex_at: { offset: 0, hex: "16" }
+
+tests:
+  # 正例
+  - proto: tls
+    bytes: "16030102000100"
+  # 反例
+  - not: tls
+    bytes: "00010203"

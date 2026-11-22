@@ -1,0 +1,13 @@
+# SSH — banner
+protocols:
+  - name: ssh
+    description: "SSH banner"
+    direction: client
+    priority: 50
+    match:
+      ascii: "SSH-2.0"
+
+tests:
+  # 正例: "SSH-2.0-OpenSSH"
+  - proto: ssh
+    bytes: "5353482d322e302d4f70656e535348"

@@ -1,0 +1,21 @@
+# MySQL — server-first: 探测后端 greeting，第 5 字节为协议版本 10
+protocols:
+  - name: mysql
+    description: "server-first: 探测后端 greeting，第 5 字节为协议版本 10"
+    direction: server-greeting
+    probe: mysql
+    replay: server-greeting
+    priority: 50
+    match:
+      all:
+        - min_length: 5
+        - hex_at: { offset: 4, hex: "0a" }
+
+tests:
+  - proto: mysql
+    direction: server-greeting
+    bytes: "000000000a00000000"
+  # 反例: 客户端首包不应判为 mysql
+  - not: mysql
+    direction: client
+    bytes: "764f3831300a"
