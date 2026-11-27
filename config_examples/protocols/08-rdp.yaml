@@ -1,0 +1,19 @@
+# RDP — 客户端首包: TPKT 版本 3 + X.224 Connection Request (0xe0)
+protocols:
+  - name: rdp
+    description: "RDP over TCP: TPKT v3 + X.224 Connection Request"
+    direction: client
+    priority: 50
+    match:
+      all:
+        - min_length: 6
+        - hex_at: { offset: 0, hex: "0300" }
+        - hex_at: { offset: 5, hex: "e0" }
+
+tests:
+  # 正例: 03 00 00 13 0e e0 … (X.224 Connection Request)
+  - proto: rdp
+    bytes: "030000130ee00000000000"
+  # 反例: TPKT/X.224 Data PDU (0xf0)，不是 Connection Request
+  - not: rdp
+    bytes: "0300000702f080"

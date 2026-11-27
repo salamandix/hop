@@ -1,0 +1,20 @@
+# VNC — server-first: 服务端 greeting 以 "RFB " 开头（如 "RFB 003.008\n"）
+protocols:
+  - name: vnc
+    description: "server-first: RFB greeting (RFB 003.00x)"
+    direction: server-greeting
+    probe: vnc
+    replay: server-greeting
+    priority: 50
+    match:
+      ascii: "RFB "
+
+tests:
+  # greeting 正例: "RFB 003.008\n"
+  - proto: vnc
+    direction: server-greeting
+    bytes: "524642203030332e3030380a"
+  # 反例: 客户端首包不应判为 vnc（VNC 是 server-first）
+  - not: vnc
+    direction: client
+    bytes: "5353482d322e302d78"
