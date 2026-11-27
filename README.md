@@ -19,15 +19,34 @@ hop sits on a single TCP port, peeks at the first few bytes of each connection �
 
 ## 快速上手 / Quick start
 
+装上 deb 或 rpm 包，然后：
+
+```bash
+sudo systemctl enable --now hop
+```
+
+服务默认监听 **8443** 端口，想改就在 `/etc/hop/config.yaml` 里调。协议默认全部关闭，启用哪个就把 `/etc/hop/protocols/` 里对应的 `.off` 改名去掉，比如启用 TLS 转发：
+
+```bash
+sudo mv /etc/hop/protocols/01-tls.yaml.off /etc/hop/protocols/01-tls.yaml
+sudo systemctl restart hop
+```
+
+想先干跑校验配置（不启动服务），跑 `hop -c /etc/hop --check`。
+
+Install the deb or rpm, then `sudo systemctl enable --now hop` to have the service start on boot. It listens on port **8443** by default — tune that in `/etc/hop/config.yaml`. All protocols ship disabled: rename the `.off` suffix away to enable one, e.g. `sudo mv /etc/hop/protocols/01-tls.yaml.off /etc/hop/protocols/01-tls.yaml && sudo systemctl restart hop` turns on TLS forwarding. `hop -c /etc/hop --check` dry-runs the merged config without starting anything.
+
+### 从源码构建 / From source
+
 ```bash
 cargo build --release
 
-# 先干跑：合并 + 校验 + 打印判定表，再跑 21 个内置回归用例
+# 干跑：合并 + 校验 + 打印判定表，再跑 21 个内置回归用例
 # （示例配置 protocols.yaml 在仓库外层的项目根目录）
 ./target/release/hop -c ../protocols.yaml --check
 ./target/release/hop -c ../protocols.yaml --test
 
-# 真开跑。示例配置监听 0.0.0.0:8443，换端口用 -l 或环境变量 LISTEN_PORT
+# 真开跑。换端口用 -l 或环境变量 LISTEN_PORT（env 优先级最高）
 ./target/release/hop -c ../protocols.yaml
 ```
 
