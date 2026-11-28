@@ -86,21 +86,11 @@ protocols:
 
 Plain prefixes (`ascii` / `hex`) cover most protocols; trickier ones reach for `range`, `expr` (a hardened integer mini-language, e.g. MongoDB's `b[0,4] == 16 + b[8,4]`) or byte-mode `regex`. Loading runs prefix-conflict detection, and `expr`/`regex` rules must declare `assumes_unique: true`.
 
-## Stress test
+## Production readiness
 
-We put a release build through a real stress round, with a rule set mirroring the production `protocols.yaml`. Short version first: **hop is fit for personal and small-team production use**. Treat the numbers below as a load sanity check, not a certification — hop is a single process with no HA story (no health checks, no hot reload) and no client-IP passthrough (no PROXY protocol / transparent mode).
+hop is fit for personal and small-team production use, with clear limits: it is a single process with no HA story (no health checks, no hot reload) and no client-IP passthrough (no PROXY protocol / transparent mode). Forwarding is GC-free with zero per-connection allocations on the data path.
 
-| Metric | Result |
-|---|---|
-| Concurrency | 50,000 connections, 0 errors. Memory per connection depends on its phase: ~5 KB while sniffing; ~34 KB once forwarding (two 16 KB copy buffers) — measured on 0.1.3 with 3,000 idle forwarded connections |
-| Sniffing throughput | ~120K req/s; the classification logic itself takes < 1µs |
-| Forwarding throughput | 71.7 MB/s (bottleneck is the Python test client, not hop) |
-| Latency overhead | < 10µs in theory (the measured delta is mostly test-harness noise) |
-| Idle cost | 6 MB RSS / 0% CPU |
-
-The forwarding path is GC-free with zero allocations, so memory and CPU scale linearly with connection count, and the idle footprint stays out of the host's way. Full methodology and reproduction steps live in `docs/perf-benchmark.md` in the parent tree; the harness is `bench.py` in this repo (bring your own mock echo backends).
-
-**Since 0.1.3** the forwarding path is hardened without getting heavier: backend connects time out (reusing `sniff.timeout`) instead of hanging for the OS retry period; a first packet split across TCP segments is coalesced for up to 50 ms, so length-checking rules (`expr`, `range`) no longer miss intermittently; each probe backend is connected at most once per silent client; and a panic in one connection is contained to that connection instead of aborting the process. Re-measured on 0.1.3, idle RSS (~5 MB), latency overhead and short-connection rate are unchanged versus 0.1.2 within run-to-run noise; the x86_64 binary grew from 3.01 MB to 3.23 MB, the cost of unwinding panics instead of aborting.
+Since 0.1.3 the forwarding path is hardened: backend connects time out (reusing `sniff.timeout`) instead of hanging for the OS retry period; a first packet split across TCP segments is coalesced for up to 50 ms, so length-checking rules (`expr`, `range`) no longer miss intermittently; each probe backend is connected at most once per silent client; and a panic in one connection is contained to that connection instead of aborting the process.
 
 ## Note
 
