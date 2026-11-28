@@ -2,7 +2,6 @@ pub mod load;
 pub mod validate;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 pub const MAX_SUPPORTED_VERSION: u32 = 2;
@@ -29,12 +28,14 @@ fn default_timeout() -> f64 { 1.5 }
 fn default_bytes() -> usize { 128 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Backend {
     pub host: String,
     pub port: u16,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Listen {
     #[serde(default = "default_addr")]
     pub addr: String,
@@ -43,6 +44,7 @@ pub struct Listen {
 fn default_addr() -> String { "0.0.0.0".into() }
 
 #[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Protocol {
     pub name: String,
     #[serde(default)]
@@ -55,7 +57,9 @@ pub struct Protocol {
     pub priority: i64,
     #[serde(default)]
     pub assumes_unique: bool,
+    /// 注释性文字，运行时忽略。
     #[serde(default)]
+    #[allow(dead_code)]
     pub description: Option<String>,
     #[serde(rename = "match")]
     pub match_: Option<MatchNode>,
@@ -108,6 +112,11 @@ impl GroupNode {
     }
 }
 
+const ATOMIC_KEYS: &[&str] = &[
+    "hex_at", "ascii_at", "ascii", "hex", "offset", "min_length", "max_length",
+    "length_between", "range", "regex", "charset", "expr",
+];
+
 impl<'de> serde::Deserialize<'de> for MatchNode {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         use serde::de::Error;
@@ -115,6 +124,35 @@ impl<'de> serde::Deserialize<'de> for MatchNode {
         let mapping = v
             .as_mapping()
             .ok_or_else(|| D::Error::custom("match must be a mapping"))?;
+
+        // 严格键集：拼写错的键（`ofset`、`value`）直接报错，而不是静默退化成别的条件
+        let mut keys: Vec<&str> = Vec::new();
+        for k in mapping.keys() {
+            keys.push(k.as_str().ok_or_else(|| D::Error::custom("match keys must be strings"))?);
+        }
+        let is_group_key = |k: &str| matches!(k, "all" | "any" | "not");
+        if keys.iter().any(|k| is_group_key(k)) {
+            if let Some(bad) = keys.iter().find(|k| !is_group_key(k)) {
+                return Err(D::Error::custom(format!(
+                    "group node may only contain all/any/not, found extra key '{bad}'"
+                )));
+            }
+        } else {
+            if let Some(bad) = keys.iter().find(|k| !ATOMIC_KEYS.contains(k)) {
+                return Err(D::Error::custom(format!("unknown match condition key '{bad}'")));
+            }
+            let conds: Vec<&&str> = keys.iter().filter(|k| **k != "offset").collect();
+            let [cond] = conds.as_slice() else {
+                return Err(D::Error::custom(format!(
+                    "match node needs exactly one condition key, got {keys:?}"
+                )));
+            };
+            if keys.contains(&"offset") && !matches!(**cond, "ascii" | "hex") {
+                return Err(D::Error::custom(format!(
+                    "'offset' is only valid next to ascii/hex, found next to '{cond}'"
+                )));
+            }
+        }
 
         // 组合节点：含 all/any/not 任一键
         let has_group_key = mapping.contains_key(&serde_yaml::Value::String("all".into()))
@@ -254,6 +292,7 @@ impl MatchNode {
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TestCase {
     #[serde(default)]
     pub proto: Option<String>,
@@ -275,15 +314,16 @@ pub struct MergedConfig {
     pub version: u32,
 }
 
-/// 原始 yaml 顶层结构（单文件视角）。
+/// 原始 yaml 顶层结构（单文件视角）。sniff / listen 逐 key 合并，故字段全为 Option。
 #[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawFile {
     #[serde(default)]
     version: Option<u32>,
     #[serde(default)]
-    sniff: Option<Sniff>,
+    sniff: Option<RawSniff>,
     #[serde(default)]
-    listen: Option<Listen>,
+    listen: Option<RawListen>,
     #[serde(default)]
     backends: Option<std::collections::BTreeMap<String, Backend>>,
     #[serde(default)]
@@ -292,4 +332,19 @@ struct RawFile {
     tests: Option<Vec<TestCase>>,
 }
 
-pub use load::{collect_files, load};
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawSniff {
+    pub timeout: Option<f64>,
+    pub bytes: Option<usize>,
+    pub default: Option<String>,
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawListen {
+    pub addr: Option<String>,
+    pub port: Option<u16>,
+}
+
+pub use load::load;

@@ -39,6 +39,14 @@ pub struct Program {
 }
 
 impl Program {
+    /// 所有 `b[off,len]` 读取的最远末端（off+len）；无读取或读取在未执行分支时仍计入。
+    pub fn max_load_end(&self) -> Option<usize> {
+        self.instrs.iter().filter_map(|i| match i {
+            Instr::Load { off, len } => Some(off + len),
+            _ => None,
+        }).max()
+    }
+
     /// 对 buf 求值；越界/除零/算术溢出 → false。
     pub fn eval(&self, buf: &[u8]) -> bool {
         let mut stack: Vec<i128> = Vec::with_capacity(16);
@@ -284,19 +292,22 @@ impl Parser {
     }
 
     fn parse_cmp(&mut self) -> Result<Vec<Instr>, ExprError> {
-        let mut l = self.parse_bitor()?;
-        while let Some(t) = self.peek().cloned() {
-            if let Tok::Op(op) = t {
-                if matches!(op, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge) {
-                    self.next();
-                    let r = self.parse_bitor()?;
-                    l = join(l, r, op);
-                    continue;
-                }
-            }
-            break;
+        let l = self.parse_bitor()?;
+        let Some(Tok::Op(op)) = self.peek().cloned() else { return Ok(l); };
+        if !matches!(op, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge) {
+            return Ok(l);
         }
-        Ok(l)
+        self.next();
+        let r = self.parse_bitor()?;
+        // 比较不可链式结合：`a < b < c` 会被解析成 `(a < b) < c`（bool 参与比较），静默出错
+        if let Some(Tok::Op(next)) = self.peek() {
+            if matches!(next, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge) {
+                return Err(ExprError::Parse(format!(
+                    "comparison chain not allowed (use `and`): {op:?} followed by {next:?}"
+                )));
+            }
+        }
+        Ok(join(l, r, op))
     }
 
     fn parse_bitor(&mut self) -> Result<Vec<Instr>, ExprError> {
@@ -509,6 +520,22 @@ mod tests {
         assert!(compile("b[0,1] = 1").is_err());  // 非法字符 =
         assert!(compile("b[0,9] == 1").is_err()); // len 超出 1..8
         assert!(compile("1 == 1 2").is_err());    // 尾随 token
+    }
+
+    #[test]
+    fn comparison_chain_rejected() {
+        // 回归：旧实现把 a<b<c 解析成 (a<b)<c
+        assert!(compile("1 < 2 < 3").is_err());
+        assert!(compile("b[0,1] == 1 == 1").is_err());
+        assert!(compile("1 <= b[0,1] <= 9").is_err());
+        assert!(compile("1 < 2 and 2 < 3").is_ok());
+        assert!(compile("(1 < 2) == 1").is_ok());
+    }
+
+    #[test]
+    fn max_load_end_reports_farthest_read() {
+        assert_eq!(compile("b[0,4] == 16 + b[8,4]").unwrap().max_load_end(), Some(12));
+        assert_eq!(compile("1 == 1").unwrap().max_load_end(), None);
     }
 
     #[test]

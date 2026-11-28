@@ -22,6 +22,15 @@ pub fn validate(cfg: &MergedConfig) -> Result<(), ConfigError> {
         }
     }
 
+    // 0b. tests[] 必须恰有 proto / not 其一，否则运行 --test 时只是恒 FAIL，不如加载期报错
+    for (i, t) in cfg.tests.iter().enumerate() {
+        if t.proto.is_none() == t.not.is_none() {
+            return Err(ConfigError::Validate(format!(
+                "tests[{i}] needs exactly one of proto / not"
+            )));
+        }
+    }
+
     // 1. sniff.default 与所有 probe 必须存在于 backends
     if !cfg.backends.contains_key(&cfg.sniff.default) {
         return Err(ConfigError::Validate(format!(

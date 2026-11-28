@@ -9,23 +9,17 @@ pub fn match_client(buf: &[u8], rs: &Ruleset) -> Option<usize> {
     rs.client.iter().position(|r| r.pred.eval(buf))
 }
 
-/// 在 server-greeting 方向规则中找第一个命中；返回索引。
-pub fn match_greeting(buf: &[u8], rs: &Ruleset) -> Option<usize> {
-    rs.server_greeting.iter().position(|r| r.pred.eval(buf))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::{Direction, Replay};
-    use crate::rules::{CompiledRule, Predicate};
+    use crate::rules::compile::{CompiledRule, Predicate};
 
     fn rs_with(preds: Vec<(&str, Predicate, i64)>) -> Ruleset {
         let client = preds
             .into_iter()
             .map(|(name, pred, priority)| CompiledRule {
                 name: name.into(),
-                direction: Direction::Client,
                 probe: None,
                 replay: Some(Replay::ClientFirst),
                 priority,
@@ -33,7 +27,7 @@ mod tests {
                 pred,
             })
             .collect();
-        Ruleset { client, server_greeting: Vec::new() }
+        Ruleset { client, server_greeting: Vec::new(), need_bytes: 0, greeting_need: Vec::new() }
     }
 
     #[test]
@@ -52,7 +46,6 @@ mod tests {
             client: vec![
                 CompiledRule {
                     name: "high".into(),
-                    direction: Direction::Client,
                     probe: None,
                     replay: Some(Replay::ClientFirst),
                     priority: 100,
@@ -61,7 +54,6 @@ mod tests {
                 },
                 CompiledRule {
                     name: "low".into(),
-                    direction: Direction::Client,
                     probe: None,
                     replay: Some(Replay::ClientFirst),
                     priority: 1,
@@ -70,6 +62,8 @@ mod tests {
                 },
             ],
             server_greeting: Vec::new(),
+            need_bytes: 0,
+            greeting_need: Vec::new(),
         };
         // "XYZ" 同时命中 high 和 low；按 priority 降序 high 先
         let idx = match_client(b"XYZ", &rs).unwrap();

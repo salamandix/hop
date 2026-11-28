@@ -3,13 +3,13 @@ pub mod expr;
 
 use crate::config::MergedConfig;
 use compile::compile as do_compile;
-pub use compile::{CompiledRule, Predicate, RuleError, Ruleset};
+pub use compile::{RuleError, Ruleset};
 
 pub fn compile(cfg: &MergedConfig) -> Result<Ruleset, RuleError> {
     do_compile(cfg)
 }
 
-pub fn print_table(cfg: &MergedConfig) -> anyhow::Result<()> {
+pub fn print_table(cfg: &MergedConfig, port: u16) -> anyhow::Result<()> {
     crate::config::validate::validate(cfg)?;
     let rs = do_compile(cfg)?;
     println!("hop - protocol table (version {})", cfg.version);
@@ -17,10 +17,7 @@ pub fn print_table(cfg: &MergedConfig) -> anyhow::Result<()> {
         "  sniff: timeout={}s bytes={} default={}",
         cfg.sniff.timeout, cfg.sniff.bytes, cfg.sniff.default
     );
-    println!(
-        "  listen: {}:{}",
-        cfg.listen.addr, cfg.listen.port
-    );
+    println!("  listen: {}:{}", cfg.listen.addr, port);
     println!();
     println!("  {:<14} {:<18} {:<8} {:<8} {:<14} -> backend",
              "protocol", "direction", "prio", "unique", "replay");

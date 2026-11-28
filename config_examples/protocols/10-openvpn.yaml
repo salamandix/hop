@@ -1,0 +1,17 @@
+# OpenVPN (over TCP) — 客户端首包: P_CONTROL_HARD_RESET_CLIENT_V2, 首字节 0x38
+# (opcode 5 << 3 | key-id 0)。与 sslh 的 OpenVPN 探针同一特征。
+protocols:
+  - name: openvpn
+    description: "OpenVPN TCP: hard reset client (0x38)"
+    direction: client
+    priority: 50
+    match:
+      hex: "38"
+
+tests:
+  # 正例: 0x38 + session id (8 字节) + …
+  - proto: openvpn
+    bytes: "38001122334455667700000000000203010001020304"
+  # 反例: TLS handshake record
+  - not: openvpn
+    bytes: "16030100"

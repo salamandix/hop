@@ -4,7 +4,6 @@ use super::expr::{self, Program};
 use crate::config::validate::hex_to_bytes;
 use crate::config::*;
 use regex::bytes::Regex;
-use std::collections::BTreeMap;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -37,24 +36,23 @@ pub enum Predicate {
 }
 
 #[derive(Debug)]
-struct CharSet(Vec<bool>);
+pub struct CharSet(Vec<bool>);
 impl CharSet {
     fn parse(spec: &str) -> Result<Self, RuleError> {
         let mut b = vec![false; 256];
         let chars: Vec<char> = spec.chars().collect();
         let mut i = 0;
         while i < chars.len() {
-            if i + 2 < chars.len() && chars[i+1] == '-' {
-                let lo = chars[i] as u8;
-                let hi = chars[i+2] as u8;
-                if lo > hi || lo >= 128 || hi >= 128 {
+            if i + 2 < chars.len() && chars[i + 1] == '-' {
+                let (lo, hi) = (chars[i], chars[i + 2]);
+                if !lo.is_ascii() || !hi.is_ascii() || lo > hi {
                     return Err(RuleError::Compile(format!("bad charset range {spec}")));
                 }
-                for c in lo..=hi { b[c as usize] = true; }
+                for c in lo as u8..=hi as u8 { b[c as usize] = true; }
                 i += 3;
             } else {
-                let c = chars[i] as u8;
-                if c >= 128 {
+                let c = chars[i];
+                if !c.is_ascii() {
                     return Err(RuleError::Compile(format!("non-ascii in charset {spec}")));
                 }
                 b[c as usize] = true;
@@ -72,7 +70,7 @@ impl Predicate {
             Predicate::Prefix(p) => buf.starts_with(p),
             Predicate::PrefixAt { off, bytes } => {
                 *off + bytes.len() <= buf.len() && buf[*off..].starts_with(bytes)
-            }
+            },
             Predicate::MinLen(n) => buf.len() >= *n,
             Predicate::MaxLen(n) => buf.len() <= *n,
             Predicate::LenBetween(a, b) => buf.len() >= *a && buf.len() <= *b,
@@ -102,11 +100,27 @@ impl Predicate {
             Predicate::Any(v) => v.iter().any(|p| p.eval(buf)),
         }
     }
+
+    /// 判定该谓词所需的最少字节数；短于此则结果取决于“还没读到的字节”，不能当真。
+    /// Not / All / Any 的子节点一律计入（保守）；MaxLen / LenBetween 依赖实际读到的
+    /// 长度，无法给出需求，返回 0。
+    fn need_bytes(&self) -> usize {
+        match self {
+            Predicate::Prefix(p) => p.len(),
+            Predicate::PrefixAt { off, bytes } => off + bytes.len(),
+            Predicate::MinLen(n) => *n,
+            Predicate::Range { off, len, .. } => off + len,
+            Predicate::Charset { offsets, .. } => offsets.iter().map(|o| o + 1).max().unwrap_or(0),
+            Predicate::Expr(p) => p.max_load_end().unwrap_or(0),
+            Predicate::Not(p) => p.need_bytes(),
+            Predicate::All(v) | Predicate::Any(v) => v.iter().map(Predicate::need_bytes).max().unwrap_or(0),
+            Predicate::MaxLen(_) | Predicate::LenBetween(..) | Predicate::Regex(_) => 0,
+        }
+    }
 }
 
 pub struct CompiledRule {
     pub name: String,
-    pub direction: Direction,
     pub probe: Option<String>,
     pub replay: Option<Replay>,
     pub priority: i64,
@@ -117,6 +131,10 @@ pub struct CompiledRule {
 pub struct Ruleset {
     pub client: Vec<CompiledRule>,
     pub server_greeting: Vec<CompiledRule>,
+    /// client 规则集中最远的读取需求（封顶 sniff.bytes）：嗅探至少凑够这么多字节才可判定。
+    pub need_bytes: usize,
+    /// 每个 server-greeting 规则的需求，与 `server_greeting` 同下标。
+    pub greeting_need: Vec<usize>,
 }
 
 pub fn compile(cfg: &MergedConfig) -> Result<Ruleset, RuleError> {
@@ -130,7 +148,6 @@ pub fn compile(cfg: &MergedConfig) -> Result<Ruleset, RuleError> {
         let pred = compile_node(node)?;
         let rule = CompiledRule {
             name: p.name.clone(),
-            direction: p.direction,
             probe: p.probe.clone(),
             replay: p.replay,
             priority: p.priority,
@@ -144,7 +161,10 @@ pub fn compile(cfg: &MergedConfig) -> Result<Ruleset, RuleError> {
     }
     client.sort_by(|a, b| b.priority.cmp(&a.priority));
     server_greeting.sort_by(|a, b| b.priority.cmp(&a.priority));
-    Ok(Ruleset { client, server_greeting })
+    let cap = cfg.sniff.bytes;
+    let need_bytes = client.iter().map(|r| r.pred.need_bytes()).max().unwrap_or(0).min(cap);
+    let greeting_need = server_greeting.iter().map(|r| r.pred.need_bytes().min(cap)).collect();
+    Ok(Ruleset { client, server_greeting, need_bytes, greeting_need })
 }
 
 fn compile_node(node: &MatchNode) -> Result<Predicate, RuleError> {

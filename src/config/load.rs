@@ -83,8 +83,8 @@ pub fn load(root: &Path) -> Result<MergedConfig, ConfigError> {
         )));
     }
 
-    let mut sniff: Option<Sniff> = None;
-    let mut listen: Option<Listen> = None;
+    let mut sniff = RawSniff::default();
+    let mut listen = RawListen::default();
     let mut backends: BTreeMap<String, Backend> = BTreeMap::new();
     let mut protocols: Vec<Protocol> = Vec::new();
     let mut tests: Vec<TestCase> = Vec::new();
@@ -107,24 +107,14 @@ pub fn load(root: &Path) -> Result<MergedConfig, ConfigError> {
             version = version.max(v);
         }
         if let Some(s) = raw.sniff {
-            // 逐 key 覆盖：timeout/bytes/default 各独立
-            sniff = Some(match sniff {
-                None => s,
-                Some(prev) => Sniff {
-                    timeout: s.timeout,
-                    bytes: s.bytes,
-                    default: s.default,
-                },
-            });
+            // 逐 key 覆盖：timeout/bytes/default 各独立，未写的 key 沿用先前文件
+            if s.timeout.is_some() { sniff.timeout = s.timeout; }
+            if s.bytes.is_some() { sniff.bytes = s.bytes; }
+            if s.default.is_some() { sniff.default = s.default; }
         }
         if let Some(l) = raw.listen {
-            listen = Some(match listen {
-                None => l,
-                Some(prev) => Listen {
-                    addr: l.addr,
-                    port: l.port,
-                },
-            });
+            if l.addr.is_some() { listen.addr = l.addr; }
+            if l.port.is_some() { listen.port = l.port; }
         }
         if let Some(b) = raw.backends {
             for (k, v) in b {
@@ -140,10 +130,23 @@ pub fn load(root: &Path) -> Result<MergedConfig, ConfigError> {
         tracing::debug!("loaded {}", f.display());
     }
 
-    let sniff = sniff
-        .ok_or_else(|| ConfigError::Validate("missing sniff section".into()))?;
-    let listen = listen
-        .ok_or_else(|| ConfigError::Validate("missing listen section".into()))?;
+    if sniff.timeout.is_none() && sniff.bytes.is_none() && sniff.default.is_none() {
+        return Err(ConfigError::Validate("missing sniff section".into()));
+    }
+    let port = listen
+        .port
+        .ok_or_else(|| ConfigError::Validate("missing listen section (listen.port)".into()))?;
+    let sniff = Sniff {
+        timeout: sniff.timeout.unwrap_or_else(default_timeout),
+        bytes: sniff.bytes.unwrap_or_else(default_bytes),
+        default: sniff
+            .default
+            .ok_or_else(|| ConfigError::Validate("sniff.default is required".into()))?,
+    };
+    let listen = Listen {
+        addr: listen.addr.unwrap_or_else(default_addr),
+        port,
+    };
 
     Ok(MergedConfig {
         sniff,
@@ -153,4 +156,68 @@ pub fn load(root: &Path) -> Result<MergedConfig, ConfigError> {
         tests,
         version,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn load_strs(files: &[(&str, &str)]) -> Result<MergedConfig, ConfigError> {
+        static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("hop-test-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, text) in files {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        let r = load(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        r
+    }
+
+    const BASE: &str = "listen:\n  port: 8443\nsniff:\n  timeout: 1.0\n  bytes: 256\n  default: http\nbackends:\n  http: { host: 127.0.0.1, port: 80 }\n";
+
+    #[test]
+    fn sniff_and_listen_merge_key_by_key() {
+        // 回归：后一文件只写 timeout 时，bytes 曾被重置回默认 128
+        let cfg = load_strs(&[
+            ("a.yaml", BASE),
+            ("b.yaml", "sniff:\n  timeout: 2.0\nlisten:\n  addr: 127.0.0.1\n"),
+        ])
+        .unwrap();
+        assert_eq!(cfg.sniff.timeout, 2.0);
+        assert_eq!(cfg.sniff.bytes, 256);
+        assert_eq!(cfg.sniff.default, "http");
+        assert_eq!(cfg.listen.addr, "127.0.0.1");
+        assert_eq!(cfg.listen.port, 8443);
+    }
+
+    #[test]
+    fn match_node_rejects_bad_key_combinations() {
+        let parse = |yaml: &str| serde_yaml::from_str::<MatchNode>(yaml).map(|_| ());
+        // group 节点里混入原子键（旧实现静默丢弃）
+        assert!(parse("not: { min_length: 5 }\nascii: GET").is_err());
+        assert!(parse("ascii: GET\nmin_length: 5").is_err());
+        assert!(parse("min_length: 5\noffset: 2").is_err());
+        assert!(parse("ascii_at: { offset: 0, value: GET }").is_err());
+        assert!(parse("ascii_at: { offset: 0, ascii: GET }").is_ok());
+        assert!(parse("ascii: GET\noffset: 2").is_ok());
+    }
+
+    #[test]
+    fn unknown_keys_are_rejected() {
+        // 拼错的 assumes_unique / offset / sniff 键都不能被静默吞掉
+        assert!(load_strs(&[( "a.yaml", &BASE.replace("sniff:\n", "sniff:\n  byte: 16\n"))]).is_err());
+        let typo = format!("{BASE}protocols:\n  - name: http\n    assumes_uniq: true\n    match:\n      ascii: GET\n");
+        assert!(load_strs(&[("a.yaml", &typo)]).is_err());
+        let typo = format!("{BASE}protocols:\n  - name: http\n    match:\n      ascii: GET\n      ofset: 2\n");
+        assert!(load_strs(&[("a.yaml", &typo)]).is_err());
+    }
+
+    #[test]
+    fn sniff_listen_reject_unknown_keys() {
+        assert!(serde_yaml::from_str::<RawSniff>("timeout: 1.0\nbyte: 16").is_err());
+        assert!(serde_yaml::from_str::<RawSniff>("timeout: 1.0").is_ok());
+    }
 }

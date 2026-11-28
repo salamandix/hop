@@ -1,0 +1,25 @@
+# SOCKS5 — 客户端首包: VER=0x05, NMETHODS>=1, 后跟 NMETHODS 个方法字节
+# 第二字节必须是合法的方法数（1..255），否则 0x05 开头的任意流量都会被误判。
+protocols:
+  - name: socks5
+    description: "SOCKS5 greeting: VER=5, NMETHODS in 1..255"
+    direction: client
+    priority: 50
+    match:
+      all:
+        - hex: "05"
+        - range: { offset: 1, length: 1, between: [1, 255] }
+
+tests:
+  # 正例: 无认证 "05 01 00"
+  - proto: socks5
+    bytes: "050100"
+  # 正例: 两种方法 "05 02 00 02"
+  - proto: socks5
+    bytes: "05020002"
+  # 反例: NMETHODS=0 非法
+  - not: socks5
+    bytes: "0500"
+  # 反例: SOCKS4 请求
+  - not: socks5
+    bytes: "040100"

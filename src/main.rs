@@ -4,14 +4,14 @@
 //!   hop -c <PATH>            # PATH 为文件或目录（目录则递归加载 *.yaml/*.yml）
 //!   hop -c <PATH> --check    # 合并 + 校验 + 打印判定表
 //!   hop -c <PATH> --test     # --check 基础上跑 tests[] 回归
-//!   hop -c <PATH> -p 8443    # 覆盖监听端口（env LISTEN_PORT 优先级最高）
+//!   hop -c <PATH> -l 8443    # 覆盖监听端口（env LISTEN_PORT 优先级最高）
 
 mod config;
 mod rules;
 mod mux;
 mod classify;
 
-use clap::{Parser, Subcommand};
+use clap::Parser;
 use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
 
@@ -44,7 +44,7 @@ fn main() -> anyhow::Result<()> {
     let cfg = config::load(&cli.config)?;
 
     if cli.check || cli.test {
-        rules::print_table(&cfg)?;
+        rules::print_table(&cfg, mux::effective_port(&cfg, cli.listen_port))?;
     }
     if cli.test {
         rules::run_tests(&cfg)?;

@@ -4,7 +4,7 @@
 # 此文件只放全局参数；协议规则放在 protocols/ 子目录下，
 # 每个文件一个协议，按需增删即可。
 #
-# 环境变量 LISTEN_PORT / SNIFF_TIMEOUT / SNIFF_BYTES 优先级高于本文件。
+# 环境变量 LISTEN_PORT 优先级高于本文件的 listen.port。
 
 version: 2
 
@@ -14,7 +14,7 @@ listen:
 
 sniff:
   timeout: 1.5      # 秒；等待客户端首包的超时
-  bytes: 128        # 最多读取多少字节参与判定
+  bytes: 148        # 最多读取多少字节参与判定；148 是因为最长的 WireGuard 握手包固定 148 字节
   default: http     # 全部未命中时的兜底
 
 backends:
@@ -27,3 +27,6 @@ backends:
   mongodb:  { host: 127.0.0.1, port: 27017 }
   rdp:      { host: 127.0.0.1, port: 3389 }
   vnc:      { host: 127.0.0.1, port: 5900 }
+  openvpn:   { host: 127.0.0.1, port: 1194 }   # OpenVPN over TCP
+  socks5:    { host: 127.0.0.1, port: 1080 }
+  wireguard: { host: 127.0.0.1, port: 51820 }  # WireGuard over TCP
