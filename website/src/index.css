@@ -741,6 +741,11 @@ h1 .hl::after {
 }
 
 /* ---------- why cards ---------- */
+
+/* equal-height cards in the why grid */
+.card-grid > .reveal { display: flex; flex-direction: column; }
+.card-grid .card { flex: 1 1 auto; width: 100%; }
+
 .card-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

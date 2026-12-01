@@ -1,3 +1,4 @@
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import Reveal from './Reveal'
 
 const REASONS = [
@@ -50,6 +51,36 @@ const REASONS = [
 ]
 
 export default function WhySection() {
+  const gridRef = useRef(null)
+  const [cardHeight, setCardHeight] = useState(0)
+
+  // Equal-height cards: measure the tallest card once layout settles and give
+  // every card the same min-height, leaving the empty space at the bottom of
+  // shorter cards.
+  const measure = useCallback(() => {
+    const grid = gridRef.current
+    if (!grid) return
+    let tallest = 0
+    grid.querySelectorAll('.card').forEach((el) => {
+      tallest = Math.max(tallest, el.offsetHeight)
+    })
+    setCardHeight((prev) => (prev === tallest ? prev : tallest))
+  }, [])
+
+  useLayoutEffect(() => {
+    measure()
+    window.addEventListener('resize', measure)
+    const observer =
+      typeof ResizeObserver !== 'undefined' && gridRef.current ? new ResizeObserver(measure) : null
+    if (observer && gridRef.current) observer.observe(gridRef.current)
+    // Fonts arriving late change line heights — re-measure once they settle.
+    if (document.fonts?.ready) document.fonts.ready.then(measure).catch(() => {})
+    return () => {
+      window.removeEventListener('resize', measure)
+      if (observer) observer.disconnect()
+    }
+  }, [measure])
+
   return (
     <section id="why">
       <div className="container">
@@ -64,10 +95,10 @@ export default function WhySection() {
             </p>
           </div>
         </Reveal>
-        <div className="card-grid">
+        <div className="card-grid" ref={gridRef}>
           {REASONS.map((r, i) => (
-            <Reveal key={r.num} delay={i % 2} className={i > 1 ? '' : ''}>
-              <div className="card">
+            <Reveal key={r.num} delay={i % 2}>
+              <div className="card" style={cardHeight ? { minHeight: `${cardHeight}px` } : undefined}>
                 <div className="card-num">— {r.num}</div>
                 <h3>{r.title}</h3>
                 <p>{r.body}</p>
